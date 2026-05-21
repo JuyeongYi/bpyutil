@@ -3,23 +3,13 @@ import os
 from bpyutil.errors import InputNotFoundError, UnsupportedFormatError
 from bpyutil.subcommand import Subcommand
 
-# bpy는 무거운 의존성이라 프로세스당 1회만 import한다.
-# 미설치 환경(테스트, CLI --help 등)에서도 모듈 로드는 성공해야 하므로 try/except로 가드.
-try:
-    import bpy  # type: ignore[import-not-found]
-except ImportError:
-    bpy = None  # type: ignore[assignment]
-
-
-def _require_bpy():
-    if bpy is None:
-        raise RuntimeError(
-            "bpy 모듈이 설치되지 않았습니다. `uv tool install --python 3.13 .` 로 설치하세요."
-        )
-    return bpy
-
-
 SUPPORTED_EXTENSIONS = (".fbx", ".obj")
+
+
+def _ensure_bpy():
+    import bpy
+
+    return bpy
 
 
 def load_mesh_file(path: str) -> None:
@@ -29,12 +19,12 @@ def load_mesh_file(path: str) -> None:
     if not os.path.exists(path):
         raise InputNotFoundError(path)
 
-    b = _require_bpy()
-    b.ops.wm.read_factory_settings(use_empty=True)
+    bpy = _ensure_bpy()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     if ext == ".fbx":
-        b.ops.import_scene.fbx(filepath=path)
+        bpy.ops.import_scene.fbx(filepath=path)
     elif ext == ".obj":
-        b.ops.wm.obj_import(filepath=path)
+        bpy.ops.wm.obj_import(filepath=path)
 
 
 def save_mesh_file(path: str) -> None:
@@ -42,24 +32,23 @@ def save_mesh_file(path: str) -> None:
     if ext not in SUPPORTED_EXTENSIONS:
         raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
 
-    b = _require_bpy()
+    bpy = _ensure_bpy()
     if ext == ".fbx":
-        b.ops.export_scene.fbx(filepath=path)
+        bpy.ops.export_scene.fbx(filepath=path)
     elif ext == ".obj":
-        b.ops.wm.obj_export(filepath=path)
+        bpy.ops.wm.obj_export(filepath=path)
 
 
-def _pack_for_objects(objects, pack_kwargs: dict) -> None:
-    b = _require_bpy()
-    b.ops.object.select_all(action="DESELECT")
+def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
-    b.context.view_layer.objects.active = objects[0]
-    b.ops.object.mode_set(mode="EDIT")
-    b.ops.mesh.select_all(action="SELECT")
-    b.ops.uv.select_all(action="SELECT")
-    b.ops.uv.pack_islands(**pack_kwargs)
-    b.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(**pack_kwargs)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 class PackUVIslands(Subcommand):
@@ -138,11 +127,11 @@ class PackUVIslands(Subcommand):
         return _get_widget_class()
 
     def execute(self, args: dict, ui_widget) -> None:
-        b = _require_bpy()
+        bpy = _ensure_bpy()
 
         load_mesh_file(args["input"])
 
-        meshes = [o for o in b.data.objects if o.type == "MESH"]
+        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
         if not meshes:
             if ui_widget is not None:
                 ui_widget.log("경고: 메시가 없어 pack을 건너뜁니다.")
@@ -165,12 +154,12 @@ class PackUVIslands(Subcommand):
         if args["mode"] == "per_mesh":
             total = len(meshes)
             for idx, obj in enumerate(meshes):
-                _pack_for_objects([obj], pack_kwargs)
+                _pack_for_objects(bpy, [obj], pack_kwargs)
                 if ui_widget is not None:
                     ui_widget.set_progress((idx + 1) / total)
                     ui_widget.log(f"pack 완료: {obj.name}")
         else:
-            _pack_for_objects(meshes, pack_kwargs)
+            _pack_for_objects(bpy, meshes, pack_kwargs)
             if ui_widget is not None:
                 ui_widget.set_progress(1.0)
                 ui_widget.log(f"pack 완료: {len(meshes)}개 메시 합쳐서 처리")
