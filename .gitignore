@@ -6,3 +6,10 @@ dist/
 build/
 *.egg-info/
 .venv/
+
+# Scratch / output files
+*.fbx
+*.obj
+*.hip
+!tests/fixtures/**/*.fbx
+!tests/fixtures/**/*.obj
