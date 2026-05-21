@@ -33,6 +33,11 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 markers = [
     "bpy: tests that require Blender bpy module (slow)",
 ]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
