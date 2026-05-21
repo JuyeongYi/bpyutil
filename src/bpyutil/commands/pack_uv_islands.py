@@ -1,18 +1,24 @@
 import os
 
+from bpyutil._logging import get_logger
 from bpyutil.errors import InputNotFoundError, UnsupportedFormatError
 from bpyutil.subcommand import Subcommand
+
+_log = get_logger("bpyutil.pack_uv_islands")
 
 SUPPORTED_EXTENSIONS = (".fbx", ".obj")
 
 
 def _ensure_bpy():
+    _log.debug("import bpy …")
     import bpy
 
+    _log.debug("import bpy 완료: %s", getattr(bpy, "app", None))
     return bpy
 
 
 def load_mesh_file(path: str) -> None:
+    _log.info("load_mesh_file(%r)", path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
@@ -20,35 +26,48 @@ def load_mesh_file(path: str) -> None:
         raise InputNotFoundError(path)
 
     bpy = _ensure_bpy()
+    _log.debug("bpy.ops.wm.read_factory_settings(use_empty=True)")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if ext == ".fbx":
+        _log.debug("bpy.ops.import_scene.fbx(%r)", path)
         bpy.ops.import_scene.fbx(filepath=path)
     elif ext == ".obj":
+        _log.debug("bpy.ops.wm.obj_import(%r)", path)
         bpy.ops.wm.obj_import(filepath=path)
+    _log.info("load_mesh_file 완료")
 
 
 def save_mesh_file(path: str) -> None:
+    _log.info("save_mesh_file(%r)", path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
 
     bpy = _ensure_bpy()
     if ext == ".fbx":
+        _log.debug("bpy.ops.export_scene.fbx(%r)", path)
         bpy.ops.export_scene.fbx(filepath=path)
     elif ext == ".obj":
+        _log.debug("bpy.ops.wm.obj_export(%r)", path)
         bpy.ops.wm.obj_export(filepath=path)
+    _log.info("save_mesh_file 완료")
 
 
 def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
+    names = [o.name for o in objects]
+    _log.info("_pack_for_objects names=%r kwargs=%r", names, pack_kwargs)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
+    _log.debug("Edit Mode 진입")
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
+    _log.debug("bpy.ops.uv.pack_islands(**kwargs)")
     bpy.ops.uv.pack_islands(**pack_kwargs)
     bpy.ops.object.mode_set(mode="OBJECT")
+    _log.info("_pack_for_objects 완료")
 
 
 class PackUVIslands(Subcommand):
@@ -127,11 +146,13 @@ class PackUVIslands(Subcommand):
         return _get_widget_class()
 
     def execute(self, args: dict, ui_widget) -> None:
+        _log.info("PackUVIslands.execute 진입 args=%r ui_widget=%s", args, ui_widget)
         bpy = _ensure_bpy()
 
         load_mesh_file(args["input"])
 
         meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+        _log.info("로드된 mesh 수: %d (%r)", len(meshes), [o.name for o in meshes])
         if not meshes:
             if ui_widget is not None:
                 ui_widget.log("경고: 메시가 없어 pack을 건너뜁니다.")
@@ -154,17 +175,20 @@ class PackUVIslands(Subcommand):
         if args["mode"] == "per_mesh":
             total = len(meshes)
             for idx, obj in enumerate(meshes):
+                _log.info("[per_mesh %d/%d] %s", idx + 1, total, obj.name)
                 _pack_for_objects(bpy, [obj], pack_kwargs)
                 if ui_widget is not None:
                     ui_widget.set_progress((idx + 1) / total)
                     ui_widget.log(f"pack 완료: {obj.name}")
         else:
+            _log.info("[all_together] %d meshes", len(meshes))
             _pack_for_objects(bpy, meshes, pack_kwargs)
             if ui_widget is not None:
                 ui_widget.set_progress(1.0)
                 ui_widget.log(f"pack 완료: {len(meshes)}개 메시 합쳐서 처리")
 
         save_mesh_file(args["output"])
+        _log.info("PackUVIslands.execute 정상 완료")
 
 
 # ------------------------------------------------------------------
@@ -330,10 +354,13 @@ def _get_widget_class():
             }
 
         def _on_run_clicked(self):
+            _log.info("Run 버튼 클릭")
             self._log_view.clear()
             self._progress.setValue(0)
             self._run_btn.setEnabled(False)
-            self.run_requested.emit(self._collect_args())
+            args = self._collect_args()
+            _log.info("emit run_requested args=%r", args)
+            self.run_requested.emit(args)
 
         def log(self, message: str) -> None:
             self._log_view.appendPlainText(message)
