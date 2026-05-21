@@ -1,8 +1,9 @@
 import contextlib
 import logging
+import os
+import subprocess
 import sys
 import traceback
-from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QFont
@@ -78,25 +79,51 @@ def _attach_log_dock(window: QMainWindow) -> QPlainTextEdit:
 
 
 class _Worker(QObject):
-    """QThread 위에서 subcommand.execute(args, widget)을 호출하는 워커."""
+    """QThread 위에서 bpyutil CLI를 subprocess로 실행하는 워커.
 
+    bpy를 같은 프로세스에서 반복 사용하면 context/handler 상태가 누적되어
+    두 번째 호출부터 깨진다. 매 실행마다 새 subprocess로 격리해 그 문제를 회피.
+    자식이 native crash로 죽어도 GUI는 살아 남는다.
+    """
+
+    output = Signal(str)  # 자식 stdout/stderr 라인 한 줄
     finished = Signal(bool, str)
 
-    def __init__(self, func: Callable[[], None], label: str = ""):
+    def __init__(self, argv: list[str], label: str = ""):
         super().__init__()
-        self._func = func
+        self._argv = argv
         self._label = label
 
     def run(self) -> None:
-        _log.info("[worker:%s] run() 진입", self._label)
+        _log.info("[worker:%s] subprocess 시작: %r", self._label, self._argv)
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self._func()
-        except BaseException as exc:
-            _log.exception("[worker:%s] 예외", self._label)
-            self.finished.emit(False, f"{type(exc).__name__}: {exc}")
+            proc = subprocess.Popen(
+                self._argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            _log.exception("[worker:%s] subprocess 생성 실패", self._label)
+            self.finished.emit(False, f"subprocess 생성 실패: {exc}")
             return
-        _log.info("[worker:%s] run() 정상 종료", self._label)
-        self.finished.emit(True, "완료")
+
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            self.output.emit(line.rstrip("\r\n"))
+        rc = proc.wait()
+        _log.info("[worker:%s] subprocess 종료 rc=%s", self._label, rc)
+        if rc == 0:
+            self.finished.emit(True, "완료")
+        else:
+            self.finished.emit(False, f"exit code {rc}")
 
 
 class MainWindow(QMainWindow):
@@ -144,10 +171,17 @@ class MainWindow(QMainWindow):
         if self._thread is not None:
             _log.warning("_start() — 이미 실행 중인 스레드가 있어 무시")
             return
+
+        # bpyutil CLI를 subprocess로 실행. sys.executable -m bpyutil <subcmd> [args...]
+        bpyutil_argv = cls.args_to_argv(args)
+        full_argv = [sys.executable, "-m", "bpyutil", *bpyutil_argv]
+        _log.info("_start() — subprocess argv=%r", full_argv)
+
         self._thread = QThread()
-        self._worker = _Worker(lambda: cls().execute(args, widget), label=cls.name)
+        self._worker = _Worker(full_argv, label=cls.name)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
+        self._worker.output.connect(widget.log)
         self._worker.finished.connect(lambda success, msg: widget.on_finished(success, msg))
         self._worker.finished.connect(self._thread.quit)
         self._worker.finished.connect(self._cleanup)

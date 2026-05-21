@@ -191,6 +191,34 @@ class PackUVIslands(Subcommand):
     def ui_widget_class(cls):
         return _get_widget_class()
 
+    @classmethod
+    def args_to_argv(cls, args: dict) -> list[str]:
+        argv: list[str] = [cls.name, "-i", args["input"], "-o", args["output"]]
+        # mode: mutually-exclusive group
+        if args.get("mode") == "all_together":
+            argv.append("--all-together")
+        else:
+            argv.append("--per-mesh")
+        # boolean pair: --rotate / --no-rotate, --scale / --no-scale
+        argv.append("--rotate" if args.get("rotate", True) else "--no-rotate")
+        argv.append("--scale" if args.get("scale", True) else "--no-scale")
+        # single-flag boolean
+        if args.get("merge_overlap"):
+            argv.append("--merge-overlap")
+        if args.get("pin"):
+            argv.append("--pin")
+        # choice/value flags
+        for key in (
+            "udim_source",
+            "rotate_method",
+            "margin_method",
+            "margin",
+            "pin_method",
+            "shape_method",
+        ):
+            argv.extend([f"--{key.replace('_', '-')}", str(args[key])])
+        return argv
+
     def execute(self, args: dict, ui_widget) -> None:
         _log.info("PackUVIslands.execute 진입 args=%r ui_widget=%s", args, ui_widget)
         bpy = _ensure_bpy()
