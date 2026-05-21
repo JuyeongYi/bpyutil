@@ -117,6 +117,23 @@ def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
     _log.debug("_pack_for_objects 완료")
 
 
+_ARG_HELP: dict[str, str] = {
+    "input": "입력 파일 (.fbx | .obj)",
+    "output": "출력 파일 (.fbx | .obj)",
+    "mode": "per-mesh: 각 메시별 독립 pack / all-together: 모든 메시 UV를 합쳐서 pack(아틀라스)",
+    "udim_source": "어느 UDIM 타일로 island를 묶을지 선택",
+    "rotate": "pack 시 island 회전 허용",
+    "rotate_method": "회전 정렬 방식 (AXIS_ALIGNED/CARDINAL/ANY)",
+    "scale": "공간에 맞게 island 크기 조정",
+    "merge_overlap": "겹치는 island 병합",
+    "margin_method": "island 간격 계산 방식 (SCALED/ADD/FRACTION)",
+    "margin": "island 간 간격 (0.0 ~ 1.0)",
+    "pin": "pinned UV는 변경하지 않음",
+    "pin_method": "pinned island 처리 방식 (LOCKED/IGNORED/SCALE/ROTATION/ROTATION_SCALE)",
+    "shape_method": "island 형상 인식 방식 (CONCAVE/CONVEX/BOUNDING_BOX)",
+}
+
+
 class PackUVIslands(Subcommand):
     """입력 메시 파일의 UV 아일랜드를 재배치(pack)하여 출력 파일로 저장한다.
 
@@ -134,8 +151,8 @@ class PackUVIslands(Subcommand):
             help=cls.help_text().splitlines()[0] if cls.help_text() else None,
             description=cls.help_text(),
         )
-        p.add_argument("-i", "--input", required=True, help="입력 파일 (.fbx | .obj)")
-        p.add_argument("-o", "--output", required=True, help="출력 파일 (.fbx | .obj)")
+        p.add_argument("-i", "--input", required=True, help=_ARG_HELP["input"])
+        p.add_argument("-o", "--output", required=True, help=_ARG_HELP["output"])
 
         mode = p.add_mutually_exclusive_group()
         mode.add_argument(
@@ -158,33 +175,44 @@ class PackUVIslands(Subcommand):
             "--udim-source",
             choices=["CLOSEST_UDIM", "ACTIVE_UDIM", "ORIGINAL_AABB"],
             default="CLOSEST_UDIM",
+            help=_ARG_HELP["udim_source"],
         )
-        p.add_argument("--rotate", dest="rotate", action="store_true", default=True)
+        p.add_argument(
+            "--rotate", dest="rotate", action="store_true", default=True, help=_ARG_HELP["rotate"]
+        )
         p.add_argument("--no-rotate", dest="rotate", action="store_false")
         p.add_argument(
             "--rotate-method",
             choices=["AXIS_ALIGNED", "AXIS_ALIGNED_X", "AXIS_ALIGNED_Y", "CARDINAL", "ANY"],
             default="ANY",
+            help=_ARG_HELP["rotate_method"],
         )
-        p.add_argument("--scale", dest="scale", action="store_true", default=True)
+        p.add_argument(
+            "--scale", dest="scale", action="store_true", default=True, help=_ARG_HELP["scale"]
+        )
         p.add_argument("--no-scale", dest="scale", action="store_false")
-        p.add_argument("--merge-overlap", action="store_true", default=False)
+        p.add_argument(
+            "--merge-overlap", action="store_true", default=False, help=_ARG_HELP["merge_overlap"]
+        )
         p.add_argument(
             "--margin-method",
             choices=["SCALED", "ADD", "FRACTION"],
             default="SCALED",
+            help=_ARG_HELP["margin_method"],
         )
-        p.add_argument("--margin", type=float, default=0.001)
-        p.add_argument("--pin", action="store_true", default=False)
+        p.add_argument("--margin", type=float, default=0.001, help=_ARG_HELP["margin"])
+        p.add_argument("--pin", action="store_true", default=False, help=_ARG_HELP["pin"])
         p.add_argument(
             "--pin-method",
             choices=["LOCKED", "IGNORED", "SCALE", "ROTATION", "ROTATION_SCALE"],
             default="LOCKED",
+            help=_ARG_HELP["pin_method"],
         )
         p.add_argument(
             "--shape-method",
             choices=["CONCAVE", "CONVEX", "BOUNDING_BOX"],
             default="CONCAVE",
+            help=_ARG_HELP["shape_method"],
         )
         return p
 
@@ -306,12 +334,27 @@ def _get_widget_class():
         QDoubleSpinBox,
         QFormLayout,
         QHBoxLayout,
+        QLabel,
         QRadioButton,
         QVBoxLayout,
         QWidget,
     )
 
     from bpyutil.command_widget import CommandWidget
+
+    def _row_with_desc(control: QWidget, description: str) -> QWidget:
+        """control + 그 아래 회색 설명 라인을 묶은 위젯을 반환."""
+        wrap = QWidget()
+        v = QVBoxLayout(wrap)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        v.addWidget(control)
+        if description:
+            desc = QLabel(description)
+            desc.setWordWrap(True)
+            desc.setStyleSheet("color: gray; font-size: 11px;")
+            v.addWidget(desc)
+        return wrap
 
     class PackUVIslandsWidget(CommandWidget):
         """pack_uv_islands 옵션 위젯. 좌측에 옵션, 우측에 입력 큐."""
@@ -336,51 +379,59 @@ def _get_widget_class():
             mode_row.addWidget(self._mode_all)
             mode_wrap = QWidget()
             mode_wrap.setLayout(mode_row)
-            form.addRow("모드:", mode_wrap)
+            form.addRow("모드:", _row_with_desc(mode_wrap, _ARG_HELP["mode"]))
 
             self._udim_source = QComboBox()
             self._udim_source.addItems(["CLOSEST_UDIM", "ACTIVE_UDIM", "ORIGINAL_AABB"])
-            form.addRow("udim_source:", self._udim_source)
+            form.addRow("udim_source:", _row_with_desc(self._udim_source, _ARG_HELP["udim_source"]))
 
             self._rotate = QCheckBox()
             self._rotate.setChecked(True)
-            form.addRow("rotate:", self._rotate)
+            form.addRow("rotate:", _row_with_desc(self._rotate, _ARG_HELP["rotate"]))
 
             self._rotate_method = QComboBox()
             self._rotate_method.addItems(
                 ["AXIS_ALIGNED", "AXIS_ALIGNED_X", "AXIS_ALIGNED_Y", "CARDINAL", "ANY"]
             )
             self._rotate_method.setCurrentText("ANY")
-            form.addRow("rotate_method:", self._rotate_method)
+            form.addRow(
+                "rotate_method:", _row_with_desc(self._rotate_method, _ARG_HELP["rotate_method"])
+            )
 
             self._scale = QCheckBox()
             self._scale.setChecked(True)
-            form.addRow("scale:", self._scale)
+            form.addRow("scale:", _row_with_desc(self._scale, _ARG_HELP["scale"]))
 
             self._merge_overlap = QCheckBox()
-            form.addRow("merge_overlap:", self._merge_overlap)
+            form.addRow(
+                "merge_overlap:", _row_with_desc(self._merge_overlap, _ARG_HELP["merge_overlap"])
+            )
 
             self._margin_method = QComboBox()
             self._margin_method.addItems(["SCALED", "ADD", "FRACTION"])
-            form.addRow("margin_method:", self._margin_method)
+            form.addRow(
+                "margin_method:", _row_with_desc(self._margin_method, _ARG_HELP["margin_method"])
+            )
 
             self._margin = QDoubleSpinBox()
             self._margin.setDecimals(5)
             self._margin.setSingleStep(0.001)
             self._margin.setMaximum(1.0)
             self._margin.setValue(0.001)
-            form.addRow("margin:", self._margin)
+            form.addRow("margin:", _row_with_desc(self._margin, _ARG_HELP["margin"]))
 
             self._pin = QCheckBox()
-            form.addRow("pin:", self._pin)
+            form.addRow("pin:", _row_with_desc(self._pin, _ARG_HELP["pin"]))
 
             self._pin_method = QComboBox()
             self._pin_method.addItems(["LOCKED", "IGNORED", "SCALE", "ROTATION", "ROTATION_SCALE"])
-            form.addRow("pin_method:", self._pin_method)
+            form.addRow("pin_method:", _row_with_desc(self._pin_method, _ARG_HELP["pin_method"]))
 
             self._shape_method = QComboBox()
             self._shape_method.addItems(["CONCAVE", "CONVEX", "BOUNDING_BOX"])
-            form.addRow("shape_method:", self._shape_method)
+            form.addRow(
+                "shape_method:", _row_with_desc(self._shape_method, _ARG_HELP["shape_method"])
+            )
 
             outer.addStretch(1)
 
