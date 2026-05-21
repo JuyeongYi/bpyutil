@@ -4,9 +4,19 @@ Blender bpy 기반 메시 자동화 유틸리티. 서브커맨드 패턴, 인자
 
 ## 설치
 
+GitHub 저장소에서 직접 설치:
+
 ```bash
-uv tool install .
+uv tool install --python 3.13 git+https://github.com/<owner>/bpyutil
 ```
+
+로컬 체크아웃에서:
+
+```bash
+uv tool install --python 3.13 .
+```
+
+> bpy가 cp313 wheel만 제공하므로 `--python 3.13` 명시가 필요합니다.
 
 ## CLI 사용
 
