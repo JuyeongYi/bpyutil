@@ -310,7 +310,6 @@ def _get_widget_class():
         QHBoxLayout,
         QLabel,
         QLineEdit,
-        QPlainTextEdit,
         QProgressBar,
         QPushButton,
         QRadioButton,
@@ -407,10 +406,7 @@ def _get_widget_class():
             self._progress = QProgressBar()
             self._progress.setRange(0, 100)
             outer.addWidget(self._progress)
-
-            self._log_view = QPlainTextEdit()
-            self._log_view.setReadOnly(True)
-            outer.addWidget(self._log_view)
+            outer.addStretch(1)
 
         @staticmethod
         def _wrap(layout):
@@ -451,7 +447,6 @@ def _get_widget_class():
 
         def _on_run_clicked(self):
             _log.debug("Run 버튼 클릭")
-            self._log_view.clear()
             self._progress.setValue(0)
             self._run_btn.setEnabled(False)
             args = self._collect_args()
@@ -459,14 +454,11 @@ def _get_widget_class():
             self.run_requested.emit(args)
 
         # 메인 스레드 슬롯 (베이스 시그널이 QueuedConnection으로 디스패치)
-        def _handle_log(self, message: str) -> None:
-            self._log_view.appendPlainText(message)
-
         def _handle_progress(self, fraction: float) -> None:
             self._progress.setValue(int(fraction * 100))
 
         def _handle_finished(self, success: bool, message: str) -> None:
-            self._log_view.appendPlainText(("성공: " if success else "실패: ") + message)
+            _log.info("%s: %s", "성공" if success else "실패", message)
             self._run_btn.setEnabled(True)
 
     _widget_class_cache = PackUVIslandsWidget
