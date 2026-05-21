@@ -17,6 +17,38 @@ def _ensure_bpy():
     return bpy
 
 
+def _clear_scene(bpy) -> None:
+    """현재 씬에서 모든 object/orphan data를 제거.
+
+    `bpy.ops.wm.read_factory_settings`은 매번 호출 시 load_pre/load_post
+    핸들러를 중복 등록해서 두 번째 호출에서 native crash를 일으킨다.
+    그래서 manual cleanup으로 대체.
+    """
+    _log.debug("_clear_scene 시작 (objects=%d)", len(bpy.data.objects))
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for coll_name in (
+        "meshes",
+        "materials",
+        "textures",
+        "images",
+        "armatures",
+        "actions",
+        "cameras",
+        "lights",
+        "curves",
+        "lattices",
+        "node_groups",
+    ):
+        coll = getattr(bpy.data, coll_name, None)
+        if coll is None:
+            continue
+        for item in list(coll):
+            if getattr(item, "users", 1) == 0:
+                coll.remove(item)
+    _log.debug("_clear_scene 완료")
+
+
 def load_mesh_file(path: str) -> None:
     _log.info("load_mesh_file(%r)", path)
     ext = os.path.splitext(path)[1].lower()
@@ -26,8 +58,7 @@ def load_mesh_file(path: str) -> None:
         raise InputNotFoundError(path)
 
     bpy = _ensure_bpy()
-    _log.debug("bpy.ops.wm.read_factory_settings(use_empty=True)")
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _clear_scene(bpy)
     if ext == ".fbx":
         _log.debug("bpy.ops.import_scene.fbx(%r)", path)
         bpy.ops.import_scene.fbx(filepath=path)
