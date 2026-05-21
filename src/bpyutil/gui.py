@@ -309,13 +309,13 @@ class MainWindow(QMainWindow):
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.finished.connect(self._on_worker_finished)
-        self._worker.finished.connect(self._thread.quit)
         self._thread.start()
 
     def _on_worker_finished(self, success: bool, message: str) -> None:
         _log.info("%s: %s", "성공" if success else "실패", message)
-        # 스레드 정리
+        # 스레드 정리: quit + wait를 같은 슬롯에서 순서대로 호출 (deadlock 방지)
         if self._thread is not None:
+            self._thread.quit()
             self._thread.wait()
             self._thread = None
             self._worker = None
