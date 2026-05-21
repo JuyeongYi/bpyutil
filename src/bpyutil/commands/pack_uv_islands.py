@@ -1,4 +1,5 @@
 import os
+from typing import ClassVar
 
 from bpyutil._logging import get_logger
 from bpyutil.errors import InputNotFoundError, UnsupportedFormatError
@@ -191,23 +192,42 @@ class PackUVIslands(Subcommand):
     def ui_widget_class(cls):
         return _get_widget_class()
 
+    # CLI 플래그 기본값 (args_to_argv에서 기본값 매칭 시 생략 판단용).
+    _DEFAULTS: ClassVar[dict] = {
+        "mode": "per_mesh",
+        "udim_source": "CLOSEST_UDIM",
+        "rotate": True,
+        "rotate_method": "ANY",
+        "scale": True,
+        "merge_overlap": False,
+        "margin_method": "SCALED",
+        "margin": 0.001,
+        "pin": False,
+        "pin_method": "LOCKED",
+        "shape_method": "CONCAVE",
+    }
+
     @classmethod
     def args_to_argv(cls, args: dict) -> list[str]:
         argv: list[str] = [cls.name, "-i", args["input"], "-o", args["output"]]
-        # mode: mutually-exclusive group
-        if args.get("mode") == "all_together":
-            argv.append("--all-together")
-        else:
-            argv.append("--per-mesh")
-        # boolean pair: --rotate / --no-rotate, --scale / --no-scale
-        argv.append("--rotate" if args.get("rotate", True) else "--no-rotate")
-        argv.append("--scale" if args.get("scale", True) else "--no-scale")
-        # single-flag boolean
-        if args.get("merge_overlap"):
-            argv.append("--merge-overlap")
-        if args.get("pin"):
-            argv.append("--pin")
-        # choice/value flags
+        d = cls._DEFAULTS
+
+        # mode: mutually-exclusive group. 기본값(per_mesh)이면 생략.
+        if args.get("mode", d["mode"]) != d["mode"]:
+            argv.append("--all-together" if args["mode"] == "all_together" else "--per-mesh")
+
+        # boolean pair: True가 기본이면 false일 때만 --no-X
+        for key in ("rotate", "scale"):
+            val = args.get(key, d[key])
+            if val != d[key]:
+                argv.append(f"--no-{key}" if not val else f"--{key}")
+
+        # single-flag boolean (기본 False): True일 때만 출력
+        for key in ("merge_overlap", "pin"):
+            if args.get(key, d[key]) != d[key]:
+                argv.append(f"--{key.replace('_', '-')}")
+
+        # choice/value flags — 기본값과 다를 때만
         for key in (
             "udim_source",
             "rotate_method",
@@ -216,7 +236,9 @@ class PackUVIslands(Subcommand):
             "pin_method",
             "shape_method",
         ):
-            argv.extend([f"--{key.replace('_', '-')}", str(args[key])])
+            val = args.get(key, d[key])
+            if val != d[key]:
+                argv.extend([f"--{key.replace('_', '-')}", str(val)])
         return argv
 
     def execute(self, args: dict, ui_widget) -> None:
