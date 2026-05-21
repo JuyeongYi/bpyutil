@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "bpyutil"
 version = "0.1.0"
 description = "Blender bpy 기반 메시/렌더링 자동화 유틸리티"
-requires-python = ">=3.11"
+requires-python = "==3.13.*"
 dependencies = [
     "bpy>=4.0",
     "PySide6>=6.5",
@@ -26,7 +26,7 @@ packages = ["src/bpyutil"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
