@@ -172,15 +172,10 @@ class MainWindow(QMainWindow):
             _log.warning("_start() — 이미 실행 중인 스레드가 있어 무시")
             return
 
-        # bpyutil CLI를 subprocess로 실행. sys.executable -m bpyutil <subcmd> [args...]
+        # bpyutil CLI를 subprocess로 실행. uv tool install로 PATH에 등록된 bpyutil 사용.
         bpyutil_argv = cls.args_to_argv(args)
-        full_argv = [sys.executable, "-m", "bpyutil", *bpyutil_argv]
-
-        import shlex
-
-        # 사용자가 보기 좋게 한 줄 CLI로 — 기본값과 다른 옵션만 args_to_argv에서 포함됐음.
-        cli_str = "bpyutil " + " ".join(shlex.quote(a) for a in bpyutil_argv)
-        _log.info("실행: %s", cli_str)
+        full_argv = ["bpyutil", *bpyutil_argv]
+        _log.info("실행: bpyutil %s", " ".join(bpyutil_argv))
 
         self._thread = QThread()
         self._worker = _Worker(full_argv, label=cls.name)
