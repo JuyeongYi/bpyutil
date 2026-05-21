@@ -154,13 +154,14 @@ class MainWindow(QMainWindow):
         self._pending: list[tuple[type[Subcommand], list[str]]] = []
         self._batch_total = 0
 
-        # ── 공통 출력 경로 override 패널 (입력 큐는 각 widget이 보유) ─
-        io_panel = QWidget()
-        io_layout = QFormLayout(io_panel)
+        # ── 출력 경로 override 패널 (Run 위에 둠) ─────────────
+        output_panel = QWidget()
+        output_layout = QFormLayout(output_panel)
+        output_layout.setContentsMargins(0, 0, 0, 0)
 
         self._output_override = QCheckBox("출력 경로 직접 지정 (단일 입력만)")
         self._output_override.toggled.connect(self._on_output_override_toggled)
-        io_layout.addRow("", self._output_override)
+        output_layout.addRow("", self._output_override)
 
         self._output_edit = QLineEdit()
         self._output_edit.setEnabled(False)
@@ -173,32 +174,38 @@ class MainWindow(QMainWindow):
         output_row.addWidget(output_btn)
         output_wrap = QWidget()
         output_wrap.setLayout(output_row)
-        io_layout.addRow("출력 경로:", output_wrap)
+        output_layout.addRow("출력 경로:", output_wrap)
 
-        # ── 좌측: 서브커맨드 목록 ────────────────────────────────
+        # ── 좌: 서브커맨드 목록 / 중: 파일 큐 스택 / 우: 위젯 옵션 스택 ─
         self._list = QListWidget()
-        self._list.setMaximumWidth(220)
+        self._list.setMaximumWidth(180)
 
-        # ── 우측: 선택된 서브커맨드 위젯 ────────────────────────
-        self._stack = QStackedWidget()
+        self._queue_stack = QStackedWidget()
+        self._widget_stack = QStackedWidget()
 
         for name, cls in registry.items():
             item = QListWidgetItem(name)
             item.setToolTip(cls.help_text())
             self._list.addItem(item)
             widget = cls.ui_widget_class()()
+            widget.set_description(cls.help_text())
             self._widgets[name] = widget
-            self._stack.addWidget(widget)
+            self._queue_stack.addWidget(widget._queue)
+            self._widget_stack.addWidget(widget)
 
-        self._list.currentRowChanged.connect(self._stack.setCurrentIndex)
+        self._list.currentRowChanged.connect(self._queue_stack.setCurrentIndex)
+        self._list.currentRowChanged.connect(self._widget_stack.setCurrentIndex)
         if self._list.count() > 0:
             self._list.setCurrentRow(0)
 
-        # 명령부 = 목록 + 위젯 옵션
         cmd_split = QSplitter(Qt.Orientation.Horizontal)
         cmd_split.addWidget(self._list)
-        cmd_split.addWidget(self._stack)
-        cmd_split.setStretchFactor(1, 1)
+        cmd_split.addWidget(self._queue_stack)
+        cmd_split.addWidget(self._widget_stack)
+        cmd_split.setSizes([180, 260, 700])
+        cmd_split.setStretchFactor(0, 0)
+        cmd_split.setStretchFactor(1, 0)
+        cmd_split.setStretchFactor(2, 1)
 
         # ── Run 버튼 ─────────────────────────────────────────
         self._run_btn = QPushButton("Run")
@@ -207,8 +214,8 @@ class MainWindow(QMainWindow):
         # ── 전체 레이아웃 ────────────────────────────────────
         central = QWidget()
         v = QVBoxLayout(central)
-        v.addWidget(io_panel)
         v.addWidget(cmd_split, stretch=1)
+        v.addWidget(output_panel)
         v.addWidget(self._run_btn)
 
         self.setCentralWidget(central)

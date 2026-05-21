@@ -5,9 +5,11 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QListWidget,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -96,9 +98,19 @@ class CommandWidget(QWidget):
         self._suffix_edit.setPlaceholderText("출력 파일 stem 접미사 (예: _packed)")
         self._queue = InputQueuePanel(self.supported_extensions)
 
+        self._description_label = QLabel()
+        self._description_label.setWordWrap(True)
+        self._description_label.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        self._description_label.setStyleSheet("color: gray;")
+
         self._log_requested.connect(self._handle_log)
         self._progress_requested.connect(self._handle_progress)
         self._finished_requested.connect(self._handle_finished)
+
+    def set_description(self, text: str) -> None:
+        self._description_label.setText(text)
 
     def collect_args(self) -> dict:
         """input/output/suffix를 제외한 서브커맨드 옵션."""

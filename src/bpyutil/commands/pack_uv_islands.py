@@ -321,14 +321,12 @@ def _get_widget_class():
 
         def __init__(self):
             super().__init__()
-            outer = QHBoxLayout(self)
-
-            options_wrap = QWidget()
-            options_layout = QVBoxLayout(options_wrap)
+            outer = QVBoxLayout(self)
             form = QFormLayout()
-            options_layout.addLayout(form)
+            outer.addLayout(form)
 
             form.addRow("접미사 (output stem):", self._suffix_edit)
+            form.addRow(self._description_label)
 
             self._mode_per = QRadioButton("per-mesh (기본)")
             self._mode_all = QRadioButton("all-together")
@@ -384,9 +382,7 @@ def _get_widget_class():
             self._shape_method.addItems(["CONCAVE", "CONVEX", "BOUNDING_BOX"])
             form.addRow("shape_method:", self._shape_method)
 
-            options_layout.addStretch(1)
-            outer.addWidget(options_wrap, stretch=1)
-            outer.addWidget(self._queue, stretch=1)
+            outer.addStretch(1)
 
         def collect_args(self) -> dict:
             return {
