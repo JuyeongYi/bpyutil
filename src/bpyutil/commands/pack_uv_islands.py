@@ -314,17 +314,19 @@ def _get_widget_class():
     from bpyutil.command_widget import CommandWidget
 
     class PackUVIslandsWidget(CommandWidget):
-        """pack_uv_islands 옵션 위젯. 입력/출력 경로는 MainWindow가 관리한다."""
+        """pack_uv_islands 옵션 위젯. 좌측에 옵션, 우측에 입력 큐."""
 
-        @classmethod
-        def default_suffix(cls) -> str:
-            return "_packed"
+        default_suffix = "_packed"
+        supported_extensions = (".fbx", ".obj")
 
         def __init__(self):
             super().__init__()
-            outer = QVBoxLayout(self)
+            outer = QHBoxLayout(self)
+
+            options_wrap = QWidget()
+            options_layout = QVBoxLayout(options_wrap)
             form = QFormLayout()
-            outer.addLayout(form)
+            options_layout.addLayout(form)
 
             form.addRow("접미사 (output stem):", self._suffix_edit)
 
@@ -382,7 +384,9 @@ def _get_widget_class():
             self._shape_method.addItems(["CONCAVE", "CONVEX", "BOUNDING_BOX"])
             form.addRow("shape_method:", self._shape_method)
 
-            outer.addStretch(1)
+            options_layout.addStretch(1)
+            outer.addWidget(options_wrap, stretch=1)
+            outer.addWidget(self._queue, stretch=1)
 
         def collect_args(self) -> dict:
             return {

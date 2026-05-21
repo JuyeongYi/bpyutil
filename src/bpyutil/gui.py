@@ -9,7 +9,6 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QApplication,
     QCheckBox,
     QDockWidget,
@@ -142,61 +141,6 @@ class _Worker(QObject):
 # ----------------------------------------------------------------------------
 
 
-class _InputQueuePanel(QWidget):
-    """파일 큐 — 여러 입력 파일을 모아두고 순차 처리한다."""
-
-    def __init__(self):
-        super().__init__()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self._list = QListWidget()
-        self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self._list.setAcceptDrops(True)
-        layout.addWidget(self._list)
-
-        btn_row = QHBoxLayout()
-        add_btn = QPushButton("추가…")
-        add_btn.clicked.connect(self._add_files)
-        remove_btn = QPushButton("선택 제거")
-        remove_btn.clicked.connect(self._remove_selected)
-        clear_btn = QPushButton("비우기")
-        clear_btn.clicked.connect(self._list.clear)
-        btn_row.addWidget(add_btn)
-        btn_row.addWidget(remove_btn)
-        btn_row.addWidget(clear_btn)
-        btn_row.addStretch(1)
-        layout.addLayout(btn_row)
-
-    def _add_files(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, "입력 파일 추가", "", "Mesh files (*.fbx *.obj)"
-        )
-        for p in paths:
-            self._list.addItem(p)
-
-    def _remove_selected(self) -> None:
-        for item in self._list.selectedItems():
-            self._list.takeItem(self._list.row(item))
-
-    def paths(self) -> list[str]:
-        return [self._list.item(i).text() for i in range(self._list.count())]
-
-    def count(self) -> int:
-        return self._list.count()
-
-    def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-
-    def dropEvent(self, event) -> None:  # noqa: N802
-        for url in event.mimeData().urls():
-            p = url.toLocalFile()
-            if p:
-                self._list.addItem(p)
-        event.acceptProposedAction()
-
-
 class MainWindow(QMainWindow):
     def __init__(self, registry: dict[str, type[Subcommand]]):
         super().__init__()
@@ -210,14 +154,10 @@ class MainWindow(QMainWindow):
         self._pending: list[tuple[type[Subcommand], list[str]]] = []
         self._batch_total = 0
 
-        # ── 공통 입력/출력 패널 ─────────────────────────────────
+        # ── 공통 출력 경로 override 패널 (입력 큐는 각 widget이 보유) ─
         io_panel = QWidget()
         io_layout = QFormLayout(io_panel)
 
-        self._queue = _InputQueuePanel()
-        io_layout.addRow("입력 큐:", self._queue)
-
-        # 출력 override: 체크박스 + 경로
         self._output_override = QCheckBox("출력 경로 직접 지정 (단일 입력만)")
         self._output_override.toggled.connect(self._on_output_override_toggled)
         io_layout.addRow("", self._output_override)
@@ -310,7 +250,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "bpyutil", "서브커맨드를 선택하세요.")
             return
 
-        inputs = self._queue.paths()
+        inputs = widget.inputs()
         if not inputs:
             QMessageBox.warning(self, "bpyutil", "입력 파일을 추가하세요.")
             return
