@@ -74,10 +74,16 @@ def save_mesh_file(path: str) -> None:
 
 
 def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
+    """선택된 object들의 UV를 pack.
+
+    standalone bpy(Python 모듈 모드)는 같은 프로세스에서 두 번째 호출부터
+    `bpy.context.active_object`가 `view_layer.objects.active`와 동기화되지 않는다.
+    그래서 모든 operator 호출을 `bpy.context.temp_override(...)`로 감싸 context를
+    명시적으로 주입한다.
+    """
     names = [o.name for o in objects]
     _log.info("_pack_for_objects names=%r kwargs=%r", names, pack_kwargs)
 
-    # 가져온 object가 active scene collection에 안 붙어 있으면 강제로 link.
     scene_coll = bpy.context.scene.collection
     for obj in objects:
         if obj.name not in scene_coll.objects:
@@ -85,27 +91,28 @@ def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
             scene_coll.objects.link(obj)
 
     bpy.context.view_layer.update()
-
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
     bpy.context.view_layer.update()
-    selected_names = [o.name for o in bpy.context.view_layer.objects if o.select_get()]
-    active = bpy.context.view_layer.objects.active
-    _log.debug(
-        "active=%s selected=%s",
-        getattr(active, "name", None),
-        selected_names,
-    )
 
-    _log.debug("Edit Mode 진입")
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.select_all(action="SELECT")
-    _log.debug("bpy.ops.uv.pack_islands(**kwargs)")
-    bpy.ops.uv.pack_islands(**pack_kwargs)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    override = {
+        "active_object": objects[0],
+        "object": objects[0],
+        "edit_object": objects[0],
+        "selected_objects": list(objects),
+        "selected_editable_objects": list(objects),
+    }
+    _log.debug("temp_override 진입: active=%s", objects[0].name)
+    with bpy.context.temp_override(**override):
+        _log.debug("Edit Mode 진입")
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.select_all(action="SELECT")
+        _log.debug("bpy.ops.uv.pack_islands(**kwargs)")
+        bpy.ops.uv.pack_islands(**pack_kwargs)
+        bpy.ops.object.mode_set(mode="OBJECT")
     _log.info("_pack_for_objects 완료")
 
 
