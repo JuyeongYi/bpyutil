@@ -40,7 +40,7 @@ def _clear_scene(bpy) -> None:
 
 
 def load_mesh_file(path: str) -> None:
-    _log.info("load_mesh_file(%r)", path)
+    _log.debug("load_mesh_file(%r)", path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
@@ -55,11 +55,11 @@ def load_mesh_file(path: str) -> None:
     elif ext == ".obj":
         _log.debug("bpy.ops.wm.obj_import(%r)", path)
         bpy.ops.wm.obj_import(filepath=path)
-    _log.info("load_mesh_file 완료")
+    _log.debug("load_mesh_file 완료")
 
 
 def save_mesh_file(path: str) -> None:
-    _log.info("save_mesh_file(%r)", path)
+    _log.debug("save_mesh_file(%r)", path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
@@ -71,7 +71,7 @@ def save_mesh_file(path: str) -> None:
     elif ext == ".obj":
         _log.debug("bpy.ops.wm.obj_export(%r)", path)
         bpy.ops.wm.obj_export(filepath=path)
-    _log.info("save_mesh_file 완료")
+    _log.debug("save_mesh_file 완료")
 
 
 def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
@@ -83,7 +83,7 @@ def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
     명시적으로 주입한다.
     """
     names = [o.name for o in objects]
-    _log.info("_pack_for_objects names=%r kwargs=%r", names, pack_kwargs)
+    _log.debug("_pack_for_objects names=%r kwargs=%r", names, pack_kwargs)
 
     scene_coll = bpy.context.scene.collection
     for obj in objects:
@@ -114,7 +114,7 @@ def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
         _log.debug("bpy.ops.uv.pack_islands(**kwargs)")
         bpy.ops.uv.pack_islands(**pack_kwargs)
         bpy.ops.object.mode_set(mode="OBJECT")
-    _log.info("_pack_for_objects 완료")
+    _log.debug("_pack_for_objects 완료")
 
 
 class PackUVIslands(Subcommand):
@@ -242,13 +242,13 @@ class PackUVIslands(Subcommand):
         return argv
 
     def execute(self, args: dict, ui_widget) -> None:
-        _log.info("PackUVIslands.execute 진입 args=%r ui_widget=%s", args, ui_widget)
+        _log.debug("PackUVIslands.execute 진입 args=%r ui_widget=%s", args, ui_widget)
         bpy = _ensure_bpy()
 
         load_mesh_file(args["input"])
 
         meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-        _log.info("로드된 mesh 수: %d (%r)", len(meshes), [o.name for o in meshes])
+        _log.debug("로드된 mesh 수: %d (%r)", len(meshes), [o.name for o in meshes])
         if not meshes:
             if ui_widget is not None:
                 ui_widget.log("경고: 메시가 없어 pack을 건너뜁니다.")
@@ -271,20 +271,20 @@ class PackUVIslands(Subcommand):
         if args["mode"] == "per_mesh":
             total = len(meshes)
             for idx, obj in enumerate(meshes):
-                _log.info("[per_mesh %d/%d] %s", idx + 1, total, obj.name)
+                _log.debug("[per_mesh %d/%d] %s", idx + 1, total, obj.name)
                 _pack_for_objects(bpy, [obj], pack_kwargs)
                 if ui_widget is not None:
                     ui_widget.set_progress((idx + 1) / total)
                     ui_widget.log(f"pack 완료: {obj.name}")
         else:
-            _log.info("[all_together] %d meshes", len(meshes))
+            _log.debug("[all_together] %d meshes", len(meshes))
             _pack_for_objects(bpy, meshes, pack_kwargs)
             if ui_widget is not None:
                 ui_widget.set_progress(1.0)
                 ui_widget.log(f"pack 완료: {len(meshes)}개 메시 합쳐서 처리")
 
         save_mesh_file(args["output"])
-        _log.info("PackUVIslands.execute 정상 완료")
+        _log.debug("PackUVIslands.execute 정상 완료")
 
 
 # ------------------------------------------------------------------
@@ -450,12 +450,12 @@ def _get_widget_class():
             }
 
         def _on_run_clicked(self):
-            _log.info("Run 버튼 클릭")
+            _log.debug("Run 버튼 클릭")
             self._log_view.clear()
             self._progress.setValue(0)
             self._run_btn.setEnabled(False)
             args = self._collect_args()
-            _log.info("emit run_requested args=%r", args)
+            _log.debug("emit run_requested args=%r", args)
             self.run_requested.emit(args)
 
         # 메인 스레드 슬롯 (베이스 시그널이 QueuedConnection으로 디스패치)

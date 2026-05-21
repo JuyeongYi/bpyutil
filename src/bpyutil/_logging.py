@@ -28,8 +28,11 @@ def get_log_path() -> Path:
     return _LOG_PATH
 
 
-def setup_logging(verbose: bool = True) -> Path:
-    """logging + faulthandler 셋업. 호출 시 로그 파일 경로 반환."""
+def setup_logging(verbose: bool = False) -> Path:
+    """logging + faulthandler 셋업. 호출 시 로그 파일 경로 반환.
+
+    기본 출력 레벨은 INFO. `verbose=True`이면 DEBUG (트러블슈팅용).
+    """
     global _LOG_FILE_HANDLE
     log_path = get_log_path()
 
@@ -61,8 +64,8 @@ def setup_logging(verbose: bool = True) -> Path:
     stderr_h.setFormatter(formatter)
     root.addHandler(stderr_h)
 
-    logging.getLogger("bpyutil").info("logging initialized — log file: %s", log_path)
-    logging.getLogger("bpyutil").info(
+    logging.getLogger("bpyutil").debug("logging initialized — log file: %s", log_path)
+    logging.getLogger("bpyutil").debug(
         "python=%s executable=%s pid=%s",
         sys.version.replace("\n", " "),
         sys.executable,

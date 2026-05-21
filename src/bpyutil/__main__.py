@@ -6,7 +6,7 @@ from bpyutil.registry import discover
 
 
 def main() -> int:
-    log_path = setup_logging(verbose=True)
+    log_path = setup_logging()
     log = get_logger("bpyutil.main")
     log.info("=== bpyutil 시작 ===")
     log.info("argv=%r", sys.argv)
