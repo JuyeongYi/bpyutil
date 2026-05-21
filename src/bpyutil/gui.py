@@ -1,5 +1,5 @@
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import (
@@ -61,9 +61,7 @@ class MainWindow(QMainWindow):
             widget_cls = cls.ui_widget_class()
             widget = widget_cls()
             if hasattr(widget, "run_requested"):
-                widget.run_requested.connect(
-                    lambda args, w=widget, c=cls: self._start(c, args, w)
-                )
+                widget.run_requested.connect(lambda args, w=widget, c=cls: self._start(c, args, w))
             self._widgets[name] = widget
             self._stack.addWidget(widget)
 
@@ -80,9 +78,7 @@ class MainWindow(QMainWindow):
         self._worker = _Worker(lambda: cls().execute(args, widget))
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
-        self._worker.finished.connect(
-            lambda success, msg: widget.on_finished(success, msg)
-        )
+        self._worker.finished.connect(lambda success, msg: widget.on_finished(success, msg))
         self._worker.finished.connect(self._thread.quit)
         self._worker.finished.connect(self._cleanup)
         self._thread.start()

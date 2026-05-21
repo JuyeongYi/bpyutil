@@ -11,6 +11,7 @@ def test_discover_keys_match_name_attribute():
     # 임시 서브커맨드 정의
     class _Tmp(Subcommand):
         """tmp."""
+
         name = "_tmp_for_test"
 
         @classmethod
@@ -44,6 +45,7 @@ def test_discover_raises_on_duplicate_name():
 
     class _A(Subcommand):
         """a."""
+
         name = "_dup_name_test"
 
         @classmethod
@@ -59,6 +61,7 @@ def test_discover_raises_on_duplicate_name():
 
     class _B(Subcommand):
         """b."""
+
         name = "_dup_name_test"
 
         @classmethod

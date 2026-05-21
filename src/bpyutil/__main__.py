@@ -10,6 +10,7 @@ def main() -> int:
 
     if not argv:
         from bpyutil.gui import run_gui
+
         return run_gui(registry)
 
     return cli.dispatch(argv, registry)

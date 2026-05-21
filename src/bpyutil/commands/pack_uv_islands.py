@@ -8,15 +8,14 @@ SUPPORTED_EXTENSIONS = (".fbx", ".obj")
 
 def _ensure_bpy():
     import bpy
+
     return bpy
 
 
 def load_mesh_file(path: str) -> None:
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
-        raise UnsupportedFormatError(
-            f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원."
-        )
+        raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
     if not os.path.exists(path):
         raise InputNotFoundError(path)
 
@@ -31,9 +30,7 @@ def load_mesh_file(path: str) -> None:
 def save_mesh_file(path: str) -> None:
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
-        raise UnsupportedFormatError(
-            f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원."
-        )
+        raise UnsupportedFormatError(f"지원하지 않는 확장자: {ext}. {SUPPORTED_EXTENSIONS}만 지원.")
 
     bpy = _ensure_bpy()
     if ext == ".fbx":
@@ -76,11 +73,17 @@ class PackUVIslands(Subcommand):
 
         mode = p.add_mutually_exclusive_group()
         mode.add_argument(
-            "--per-mesh", dest="mode", action="store_const", const="per_mesh",
+            "--per-mesh",
+            dest="mode",
+            action="store_const",
+            const="per_mesh",
             help="각 메시를 독립적으로 pack (기본)",
         )
         mode.add_argument(
-            "--all-together", dest="mode", action="store_const", const="all_together",
+            "--all-together",
+            dest="mode",
+            action="store_const",
+            const="all_together",
             help="모든 메시를 합쳐서 한 번에 pack",
         )
         p.set_defaults(mode="per_mesh")

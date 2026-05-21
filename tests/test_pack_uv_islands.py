@@ -1,3 +1,5 @@
+import argparse
+
 import pytest
 
 
@@ -44,9 +46,6 @@ def test_load_missing_file_raises():
         load_mesh_file("does_not_exist.fbx")
 
 
-import argparse
-
-
 def test_register_cli_defines_all_flags():
     from bpyutil.commands.pack_uv_islands import PackUVIslands
 
@@ -57,19 +56,27 @@ def test_register_cli_defines_all_flags():
     parsed = parser.parse_args(
         [
             "pack_uv_islands",
-            "-i", "in.fbx",
-            "-o", "out.fbx",
+            "-i",
+            "in.fbx",
+            "-o",
+            "out.fbx",
             "--all-together",
-            "--udim-source", "ACTIVE_UDIM",
+            "--udim-source",
+            "ACTIVE_UDIM",
             "--no-rotate",
-            "--rotate-method", "CARDINAL",
+            "--rotate-method",
+            "CARDINAL",
             "--no-scale",
             "--merge-overlap",
-            "--margin-method", "ADD",
-            "--margin", "0.05",
+            "--margin-method",
+            "ADD",
+            "--margin",
+            "0.05",
             "--pin",
-            "--pin-method", "SCALE",
-            "--shape-method", "CONVEX",
+            "--pin-method",
+            "SCALE",
+            "--shape-method",
+            "CONVEX",
         ]
     )
     assert parsed.input == "in.fbx"
@@ -94,9 +101,7 @@ def test_register_cli_defaults():
     subparsers = parser.add_subparsers(dest="subcommand")
     PackUVIslands.register_cli(subparsers)
 
-    parsed = parser.parse_args(
-        ["pack_uv_islands", "-i", "in.fbx", "-o", "out.fbx"]
-    )
+    parsed = parser.parse_args(["pack_uv_islands", "-i", "in.fbx", "-o", "out.fbx"])
     assert parsed.mode == "per_mesh"
     assert parsed.udim_source == "CLOSEST_UDIM"
     assert parsed.rotate is True
@@ -112,6 +117,7 @@ def test_register_cli_defaults():
 
 def test_help_text_from_docstring():
     from bpyutil.commands.pack_uv_islands import PackUVIslands
+
     text = PackUVIslands.help_text()
     assert "UV" in text
     assert "pack" in text.lower()

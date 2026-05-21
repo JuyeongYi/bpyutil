@@ -52,6 +52,7 @@ def test_dispatch_returns_nonzero_on_bpyutil_error():
 
     class _Failing(Subcommand):
         """failing."""
+
         name = "_failing"
 
         @classmethod
