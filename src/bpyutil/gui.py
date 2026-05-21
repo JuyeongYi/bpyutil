@@ -116,8 +116,10 @@ class _Worker(QObject):
             return
 
         assert proc.stdout is not None
-        for line in proc.stdout:
-            self.output.emit(line.rstrip("\r\n"))
+        for raw in proc.stdout:
+            line = raw.rstrip("\r\n")
+            _log.info("[child:%s] %s", self._label, line)
+            self.output.emit(line)
         rc = proc.wait()
         _log.info("[worker:%s] subprocess 종료 rc=%s", self._label, rc)
         if rc == 0:
@@ -175,7 +177,7 @@ class MainWindow(QMainWindow):
         # bpyutil CLI를 subprocess로 실행. uv tool install로 PATH에 등록된 bpyutil 사용.
         bpyutil_argv = cls.args_to_argv(args)
         full_argv = ["bpyutil", *bpyutil_argv]
-        _log.info('실행: bpyutil %s', ' '.join(bpyutil_argv))
+        _log.info("실행: bpyutil %s", " ".join(bpyutil_argv))
 
         self._thread = QThread()
         self._worker = _Worker(full_argv, label=cls.name)
