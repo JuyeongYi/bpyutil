@@ -1,4 +1,5 @@
 import sys
+import traceback
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QWidget,
 )
@@ -90,8 +92,31 @@ class MainWindow(QMainWindow):
             self._worker = None
 
 
+def _install_excepthook() -> None:
+    """메인스레드에서 잡히지 않은 예외를 stderr + 다이얼로 노출.
+
+    그렇지 않으면 GUI 초기화 중 예외가 나면 프로세스가 silently 종료되어
+    "윈도우가 세워지자마자 닫힌 것"처럼 보인다.
+    """
+    import contextlib
+
+    def handle(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        print(text, file=sys.stderr)
+        with contextlib.suppress(Exception):
+            QMessageBox.critical(None, "bpyutil error", text)
+
+    sys.excepthook = handle
+
+
 def run_gui(registry: dict[str, type[Subcommand]]) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
-    window = MainWindow(registry)
-    window.show()
+    _install_excepthook()
+    try:
+        window = MainWindow(registry)
+        window.show()
+    except Exception:
+        traceback.print_exc()
+        QMessageBox.critical(None, "bpyutil error", traceback.format_exc())
+        return 1
     return app.exec()
