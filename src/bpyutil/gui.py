@@ -4,19 +4,28 @@ import os
 import subprocess
 import sys
 import traceback
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
+    QCheckBox,
     QDockWidget,
+    QFileDialog,
+    QFormLayout,
     QHBoxLayout,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
+    QSplitter,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -27,15 +36,16 @@ from bpyutil.subcommand import Subcommand
 _log = get_logger("bpyutil.gui")
 
 
-class _QtLogSink(QObject):
-    """logging 핸들러 → Qt 시그널 변환. 다른 스레드에서 emit해도 메인스레드에서 슬롯이 돈다."""
+# ----------------------------------------------------------------------------
+# 로그 도크 (logging → Qt 시그널 → QPlainTextEdit)
+# ----------------------------------------------------------------------------
 
+
+class _QtLogSink(QObject):
     line = Signal(str)
 
 
 class _QtLogHandler(logging.Handler):
-    """logging.Handler 구현체. 포맷된 로그를 _QtLogSink.line 시그널로 흘려보낸다."""
-
     def __init__(self, sink: _QtLogSink):
         super().__init__()
         self._sink = sink
@@ -49,7 +59,6 @@ class _QtLogHandler(logging.Handler):
 
 
 def _attach_log_dock(window: QMainWindow) -> QPlainTextEdit:
-    """MainWindow에 로그 패널(QDockWidget) 부착 + logging root에 핸들러 연결."""
     view = QPlainTextEdit()
     view.setReadOnly(True)
     view.setMaximumBlockCount(5000)
@@ -78,15 +87,15 @@ def _attach_log_dock(window: QMainWindow) -> QPlainTextEdit:
     return view
 
 
+# ----------------------------------------------------------------------------
+# subprocess 워커
+# ----------------------------------------------------------------------------
+
+
 class _Worker(QObject):
-    """QThread 위에서 bpyutil CLI를 subprocess로 실행하는 워커.
+    """bpyutil CLI를 subprocess로 실행. 매 실행마다 새 프로세스라 bpy 격리."""
 
-    bpy를 같은 프로세스에서 반복 사용하면 context/handler 상태가 누적되어
-    두 번째 호출부터 깨진다. 매 실행마다 새 subprocess로 격리해 그 문제를 회피.
-    자식이 native crash로 죽어도 GUI는 살아 남는다.
-    """
-
-    output = Signal(str)  # 자식 stdout/stderr 라인 한 줄
+    output = Signal(str)
     finished = Signal(bool, str)
 
     def __init__(self, argv: list[str], label: str = ""):
@@ -128,36 +137,116 @@ class _Worker(QObject):
             self.finished.emit(False, f"exit code {rc}")
 
 
+# ----------------------------------------------------------------------------
+# 메인 윈도우
+# ----------------------------------------------------------------------------
+
+
+class _InputQueuePanel(QWidget):
+    """파일 큐 — 여러 입력 파일을 모아두고 순차 처리한다."""
+
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self._list = QListWidget()
+        self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._list.setAcceptDrops(True)
+        layout.addWidget(self._list)
+
+        btn_row = QHBoxLayout()
+        add_btn = QPushButton("추가…")
+        add_btn.clicked.connect(self._add_files)
+        remove_btn = QPushButton("선택 제거")
+        remove_btn.clicked.connect(self._remove_selected)
+        clear_btn = QPushButton("비우기")
+        clear_btn.clicked.connect(self._list.clear)
+        btn_row.addWidget(add_btn)
+        btn_row.addWidget(remove_btn)
+        btn_row.addWidget(clear_btn)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+    def _add_files(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "입력 파일 추가", "", "Mesh files (*.fbx *.obj)"
+        )
+        for p in paths:
+            self._list.addItem(p)
+
+    def _remove_selected(self) -> None:
+        for item in self._list.selectedItems():
+            self._list.takeItem(self._list.row(item))
+
+    def paths(self) -> list[str]:
+        return [self._list.item(i).text() for i in range(self._list.count())]
+
+    def count(self) -> int:
+        return self._list.count()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        for url in event.mimeData().urls():
+            p = url.toLocalFile()
+            if p:
+                self._list.addItem(p)
+        event.acceptProposedAction()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, registry: dict[str, type[Subcommand]]):
         super().__init__()
         _log.debug("MainWindow.__init__ 시작 — registry=%s", list(registry.keys()))
         self.setWindowTitle("bpyutil")
-        self.resize(900, 600)
+        self.resize(1100, 700)
         self._registry = registry
         self._widgets: dict[str, CommandWidget] = {}
         self._thread: QThread | None = None
         self._worker: _Worker | None = None
+        self._pending: list[tuple[type[Subcommand], list[str]]] = []
+        self._batch_total = 0
 
-        central = QWidget()
-        layout = QHBoxLayout(central)
+        # ── 공통 입력/출력 패널 ─────────────────────────────────
+        io_panel = QWidget()
+        io_layout = QFormLayout(io_panel)
 
+        self._queue = _InputQueuePanel()
+        io_layout.addRow("입력 큐:", self._queue)
+
+        # 출력 override: 체크박스 + 경로
+        self._output_override = QCheckBox("출력 경로 직접 지정 (단일 입력만)")
+        self._output_override.toggled.connect(self._on_output_override_toggled)
+        io_layout.addRow("", self._output_override)
+
+        self._output_edit = QLineEdit()
+        self._output_edit.setEnabled(False)
+        output_btn = QPushButton("…")
+        output_btn.setEnabled(False)
+        output_btn.clicked.connect(self._pick_output)
+        self._output_browse_btn = output_btn
+        output_row = QHBoxLayout()
+        output_row.addWidget(self._output_edit)
+        output_row.addWidget(output_btn)
+        output_wrap = QWidget()
+        output_wrap.setLayout(output_row)
+        io_layout.addRow("출력 경로:", output_wrap)
+
+        # ── 좌측: 서브커맨드 목록 ────────────────────────────────
         self._list = QListWidget()
         self._list.setMaximumWidth(220)
-        layout.addWidget(self._list)
 
+        # ── 우측: 선택된 서브커맨드 위젯 ────────────────────────
         self._stack = QStackedWidget()
-        layout.addWidget(self._stack, stretch=1)
 
         for name, cls in registry.items():
-            _log.debug("widget 생성: %s", name)
             item = QListWidgetItem(name)
             item.setToolTip(cls.help_text())
             self._list.addItem(item)
-            widget_cls = cls.ui_widget_class()
-            widget = widget_cls()
-            if hasattr(widget, "run_requested"):
-                widget.run_requested.connect(lambda args, w=widget, c=cls: self._start(c, args, w))
+            widget = cls.ui_widget_class()()
             self._widgets[name] = widget
             self._stack.addWidget(widget)
 
@@ -165,47 +254,134 @@ class MainWindow(QMainWindow):
         if self._list.count() > 0:
             self._list.setCurrentRow(0)
 
+        # 명령부 = 목록 + 위젯 옵션
+        cmd_split = QSplitter(Qt.Orientation.Horizontal)
+        cmd_split.addWidget(self._list)
+        cmd_split.addWidget(self._stack)
+        cmd_split.setStretchFactor(1, 1)
+
+        # ── Run 버튼 ─────────────────────────────────────────
+        self._run_btn = QPushButton("Run")
+        self._run_btn.clicked.connect(self._on_run_clicked)
+
+        # ── 전체 레이아웃 ────────────────────────────────────
+        central = QWidget()
+        v = QVBoxLayout(central)
+        v.addWidget(io_panel)
+        v.addWidget(cmd_split, stretch=1)
+        v.addWidget(self._run_btn)
+
         self.setCentralWidget(central)
         _log.debug("MainWindow.__init__ 완료")
 
-    def _start(self, cls: type[Subcommand], args: dict, widget: CommandWidget) -> None:
-        _log.debug("_start() — cls=%s args=%r", cls.__name__, args)
-        if self._thread is not None:
-            _log.warning("_start() — 이미 실행 중인 스레드가 있어 무시")
+    # ---------- UI 동작 ----------
+
+    def _on_output_override_toggled(self, checked: bool) -> None:
+        self._output_edit.setEnabled(checked)
+        self._output_browse_btn.setEnabled(checked)
+
+    def _pick_output(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "출력 파일 선택", "", "Mesh files (*.fbx *.obj)"
+        )
+        if path:
+            self._output_edit.setText(path)
+
+    def _current_widget(self) -> CommandWidget | None:
+        idx = self._list.currentRow()
+        if idx < 0:
+            return None
+        name = self._list.item(idx).text()
+        return self._widgets.get(name)
+
+    def _current_cls(self) -> type[Subcommand] | None:
+        idx = self._list.currentRow()
+        if idx < 0:
+            return None
+        name = self._list.item(idx).text()
+        return self._registry.get(name)
+
+    # ---------- Run + 큐 처리 ----------
+
+    def _on_run_clicked(self) -> None:
+        cls = self._current_cls()
+        widget = self._current_widget()
+        if cls is None or widget is None:
+            QMessageBox.warning(self, "bpyutil", "서브커맨드를 선택하세요.")
             return
 
-        # bpyutil CLI를 subprocess로 실행. uv tool install로 PATH에 등록된 bpyutil 사용.
-        bpyutil_argv = cls.args_to_argv(args)
+        inputs = self._queue.paths()
+        if not inputs:
+            QMessageBox.warning(self, "bpyutil", "입력 파일을 추가하세요.")
+            return
+
+        suffix = widget.suffix()
+        override = self._output_override.isChecked()
+        if override and len(inputs) > 1:
+            QMessageBox.warning(
+                self, "bpyutil", "출력 경로 직접 지정은 단일 입력일 때만 가능합니다."
+            )
+            return
+
+        common_args = widget.collect_args()
+
+        self._pending.clear()
+        for in_path in inputs:
+            in_p = Path(in_path)
+            if override:
+                out_path = self._output_edit.text().strip()
+                if not out_path:
+                    QMessageBox.warning(self, "bpyutil", "출력 경로를 입력하세요.")
+                    return
+            else:
+                out_path = str(in_p.with_name(f"{in_p.stem}{suffix}{in_p.suffix}"))
+
+            args = {"input": str(in_p), "output": out_path, **common_args}
+            argv = cls.args_to_argv(args)
+            self._pending.append((cls, argv))
+
+        self._batch_total = len(self._pending)
+        self._run_btn.setEnabled(False)
+        _log.info("배치 시작: 총 %d개 파일", self._batch_total)
+        self._start_next()
+
+    def _start_next(self) -> None:
+        if self._thread is not None:
+            return
+        if not self._pending:
+            _log.info("배치 완료")
+            self._run_btn.setEnabled(True)
+            return
+        cls, bpyutil_argv = self._pending.pop(0)
         full_argv = ["bpyutil", *bpyutil_argv]
-        _log.info("실행: bpyutil %s", " ".join(bpyutil_argv))
+        idx = self._batch_total - len(self._pending)
+        _log.info("[%d/%d] 실행: bpyutil %s", idx, self._batch_total, " ".join(bpyutil_argv))
 
         self._thread = QThread()
         self._worker = _Worker(full_argv, label=cls.name)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
-        self._worker.output.connect(widget.log)
-        self._worker.finished.connect(lambda success, msg: widget.on_finished(success, msg))
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.finished.connect(self._thread.quit)
-        self._worker.finished.connect(self._cleanup)
-        _log.debug("_start() — QThread.start() 호출")
         self._thread.start()
 
-    def _cleanup(self) -> None:
-        _log.debug("_cleanup() 진입")
+    def _on_worker_finished(self, success: bool, message: str) -> None:
+        _log.info("%s: %s", "성공" if success else "실패", message)
+        # 스레드 정리
         if self._thread is not None:
             self._thread.wait()
             self._thread = None
             self._worker = None
-        _log.debug("_cleanup() 완료")
+        # 실패해도 큐는 계속 — 다음 파일 진행
+        self._start_next()
+
+
+# ----------------------------------------------------------------------------
+# 진입
+# ----------------------------------------------------------------------------
 
 
 def _install_excepthook() -> None:
-    """메인스레드에서 잡히지 않은 예외를 stderr + 다이얼로 노출.
-
-    그렇지 않으면 GUI 초기화 중 예외가 나면 프로세스가 silently 종료되어
-    "윈도우가 세워지자마자 닫힌 것"처럼 보인다.
-    """
-
     def handle(exc_type, exc, tb):
         text = "".join(traceback.format_exception(exc_type, exc, tb))
         _log.error("uncaught exception:\n%s", text)
@@ -219,19 +395,14 @@ def _install_excepthook() -> None:
 def run_gui(registry: dict[str, type[Subcommand]]) -> int:
     _log.debug("run_gui() 진입 (로그파일: %s)", get_log_path())
     app = QApplication.instance() or QApplication(sys.argv)
-    _log.debug("QApplication 준비됨: %s", app)
     _install_excepthook()
     try:
         window = MainWindow(registry)
         _attach_log_dock(window)
-        _log.debug("로그 패널 부착 — 로그 파일: %s", get_log_path())
         window.show()
-        _log.debug("window.show() 완료 — app.exec() 진입")
     except Exception:
         _log.exception("MainWindow 생성/show 중 예외")
         traceback.print_exc()
         QMessageBox.critical(None, "bpyutil error", traceback.format_exc())
         return 1
-    rc = app.exec()
-    _log.debug("app.exec() 반환 rc=%s", rc)
-    return rc
+    return app.exec()

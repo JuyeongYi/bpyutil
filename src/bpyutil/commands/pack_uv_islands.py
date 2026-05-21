@@ -300,18 +300,12 @@ def _get_widget_class():
     if _widget_class_cache is not None:
         return _widget_class_cache
 
-    from PySide6.QtCore import Signal
     from PySide6.QtWidgets import (
         QCheckBox,
         QComboBox,
         QDoubleSpinBox,
-        QFileDialog,
         QFormLayout,
         QHBoxLayout,
-        QLabel,
-        QLineEdit,
-        QProgressBar,
-        QPushButton,
         QRadioButton,
         QVBoxLayout,
         QWidget,
@@ -320,32 +314,19 @@ def _get_widget_class():
     from bpyutil.command_widget import CommandWidget
 
     class PackUVIslandsWidget(CommandWidget):
-        """pack_uv_islands 입력 폼 + 실행/로그/진행상황 표시 위젯."""
+        """pack_uv_islands 옵션 위젯. 입력/출력 경로는 MainWindow가 관리한다."""
 
-        run_requested = Signal(dict)
+        @classmethod
+        def default_suffix(cls) -> str:
+            return "_packed"
 
         def __init__(self):
             super().__init__()
             outer = QVBoxLayout(self)
-
             form = QFormLayout()
             outer.addLayout(form)
 
-            self._input_edit = QLineEdit()
-            input_row = QHBoxLayout()
-            input_row.addWidget(self._input_edit)
-            input_btn = QPushButton("…")
-            input_btn.clicked.connect(self._pick_input)
-            input_row.addWidget(input_btn)
-            form.addRow(QLabel("입력 (.fbx/.obj):"), self._wrap(input_row))
-
-            self._output_edit = QLineEdit()
-            output_row = QHBoxLayout()
-            output_row.addWidget(self._output_edit)
-            output_btn = QPushButton("…")
-            output_btn.clicked.connect(self._pick_output)
-            output_row.addWidget(output_btn)
-            form.addRow(QLabel("출력 (.fbx/.obj):"), self._wrap(output_row))
+            form.addRow("접미사 (output stem):", self._suffix_edit)
 
             self._mode_per = QRadioButton("per-mesh (기본)")
             self._mode_all = QRadioButton("all-together")
@@ -353,7 +334,9 @@ def _get_widget_class():
             mode_row = QHBoxLayout()
             mode_row.addWidget(self._mode_per)
             mode_row.addWidget(self._mode_all)
-            form.addRow(QLabel("모드:"), self._wrap(mode_row))
+            mode_wrap = QWidget()
+            mode_wrap.setLayout(mode_row)
+            form.addRow("모드:", mode_wrap)
 
             self._udim_source = QComboBox()
             self._udim_source.addItems(["CLOSEST_UDIM", "ACTIVE_UDIM", "ORIGINAL_AABB"])
@@ -399,39 +382,10 @@ def _get_widget_class():
             self._shape_method.addItems(["CONCAVE", "CONVEX", "BOUNDING_BOX"])
             form.addRow("shape_method:", self._shape_method)
 
-            self._run_btn = QPushButton("Run")
-            self._run_btn.clicked.connect(self._on_run_clicked)
-            outer.addWidget(self._run_btn)
-
-            self._progress = QProgressBar()
-            self._progress.setRange(0, 100)
-            outer.addWidget(self._progress)
             outer.addStretch(1)
 
-        @staticmethod
-        def _wrap(layout):
-            w = QWidget()
-            w.setLayout(layout)
-            return w
-
-        def _pick_input(self):
-            path, _ = QFileDialog.getOpenFileName(
-                self, "입력 파일 선택", "", "Mesh files (*.fbx *.obj)"
-            )
-            if path:
-                self._input_edit.setText(path)
-
-        def _pick_output(self):
-            path, _ = QFileDialog.getSaveFileName(
-                self, "출력 파일 선택", "", "Mesh files (*.fbx *.obj)"
-            )
-            if path:
-                self._output_edit.setText(path)
-
-        def _collect_args(self) -> dict:
+        def collect_args(self) -> dict:
             return {
-                "input": self._input_edit.text(),
-                "output": self._output_edit.text(),
                 "mode": "per_mesh" if self._mode_per.isChecked() else "all_together",
                 "udim_source": self._udim_source.currentText(),
                 "rotate": self._rotate.isChecked(),
@@ -444,22 +398,6 @@ def _get_widget_class():
                 "pin_method": self._pin_method.currentText(),
                 "shape_method": self._shape_method.currentText(),
             }
-
-        def _on_run_clicked(self):
-            _log.debug("Run 버튼 클릭")
-            self._progress.setValue(0)
-            self._run_btn.setEnabled(False)
-            args = self._collect_args()
-            _log.debug("emit run_requested args=%r", args)
-            self.run_requested.emit(args)
-
-        # 메인 스레드 슬롯 (베이스 시그널이 QueuedConnection으로 디스패치)
-        def _handle_progress(self, fraction: float) -> None:
-            self._progress.setValue(int(fraction * 100))
-
-        def _handle_finished(self, success: bool, message: str) -> None:
-            _log.info("%s: %s", "성공" if success else "실패", message)
-            self._run_btn.setEnabled(True)
 
     _widget_class_cache = PackUVIslandsWidget
     return _widget_class_cache
