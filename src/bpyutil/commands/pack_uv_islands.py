@@ -91,10 +91,12 @@ def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
     bpy.context.view_layer.update()
+    selected_names = [o.name for o in bpy.context.view_layer.objects if o.select_get()]
+    active = bpy.context.view_layer.objects.active
     _log.debug(
         "active=%s selected=%s",
-        getattr(bpy.context.view_layer.objects.active, "name", None),
-        [o.name for o in bpy.context.selected_objects],
+        getattr(active, "name", None),
+        selected_names,
     )
 
     _log.debug("Edit Mode 진입")
