@@ -13,7 +13,11 @@ def build_parser(registry: dict[str, type[Subcommand]]) -> argparse.ArgumentPars
         prog="bpyutil",
         description="Blender bpy 기반 메시/렌더링 자동화 유틸리티",
     )
-    subparsers = parser.add_subparsers(dest="subcommand")
+    subparsers = parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+        metavar="<subcommand>",
+    )
     for cls in registry.values():
         cls.register_cli(subparsers)
     return parser
