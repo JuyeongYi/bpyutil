@@ -1,6 +1,7 @@
 import os
 
 from bpyutil.errors import InputNotFoundError, UnsupportedFormatError
+from bpyutil.subcommand import Subcommand
 
 SUPPORTED_EXTENSIONS = (".fbx", ".obj")
 
@@ -41,7 +42,16 @@ def save_mesh_file(path: str) -> None:
         bpy.ops.wm.obj_export(filepath=path)
 
 
-from bpyutil.subcommand import Subcommand
+def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(**pack_kwargs)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 class PackUVIslands(Subcommand):
@@ -111,8 +121,7 @@ class PackUVIslands(Subcommand):
 
     @classmethod
     def ui_widget_class(cls):
-        from bpyutil.commands.pack_uv_islands import PackUVIslandsWidget
-        return PackUVIslandsWidget
+        return _get_widget_class()
 
     def execute(self, args: dict, ui_widget) -> None:
         bpy = _ensure_bpy()
@@ -155,13 +164,183 @@ class PackUVIslands(Subcommand):
         save_mesh_file(args["output"])
 
 
-def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in objects:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = objects[0]
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(**pack_kwargs)
-    bpy.ops.object.mode_set(mode="OBJECT")
+# ------------------------------------------------------------------
+# UI 위젯: PySide6가 있어야 정의 가능 — GUI 모드 진입 시 lazy하게 생성
+# ------------------------------------------------------------------
+
+_widget_class_cache = None
+
+
+def _get_widget_class():
+    """PackUVIslandsWidget 클래스를 lazy하게 생성/캐시한다."""
+    global _widget_class_cache
+    if _widget_class_cache is not None:
+        return _widget_class_cache
+
+    from PySide6.QtCore import Signal
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QFileDialog,
+        QFormLayout,
+        QHBoxLayout,
+        QLabel,
+        QLineEdit,
+        QPlainTextEdit,
+        QProgressBar,
+        QPushButton,
+        QRadioButton,
+        QVBoxLayout,
+        QWidget,
+    )
+
+    from bpyutil.command_widget import CommandWidget
+
+    class PackUVIslandsWidget(CommandWidget):
+        """pack_uv_islands 입력 폼 + 실행/로그/진행상황 표시 위젯."""
+
+        run_requested = Signal(dict)
+
+        def __init__(self):
+            super().__init__()
+            outer = QVBoxLayout(self)
+
+            form = QFormLayout()
+            outer.addLayout(form)
+
+            self._input_edit = QLineEdit()
+            input_row = QHBoxLayout()
+            input_row.addWidget(self._input_edit)
+            input_btn = QPushButton("…")
+            input_btn.clicked.connect(self._pick_input)
+            input_row.addWidget(input_btn)
+            form.addRow(QLabel("입력 (.fbx/.obj):"), self._wrap(input_row))
+
+            self._output_edit = QLineEdit()
+            output_row = QHBoxLayout()
+            output_row.addWidget(self._output_edit)
+            output_btn = QPushButton("…")
+            output_btn.clicked.connect(self._pick_output)
+            output_row.addWidget(output_btn)
+            form.addRow(QLabel("출력 (.fbx/.obj):"), self._wrap(output_row))
+
+            self._mode_per = QRadioButton("per-mesh (기본)")
+            self._mode_all = QRadioButton("all-together")
+            self._mode_per.setChecked(True)
+            mode_row = QHBoxLayout()
+            mode_row.addWidget(self._mode_per)
+            mode_row.addWidget(self._mode_all)
+            form.addRow(QLabel("모드:"), self._wrap(mode_row))
+
+            self._udim_source = QComboBox()
+            self._udim_source.addItems(["CLOSEST_UDIM", "ACTIVE_UDIM", "ORIGINAL_AABB"])
+            form.addRow("udim_source:", self._udim_source)
+
+            self._rotate = QCheckBox()
+            self._rotate.setChecked(True)
+            form.addRow("rotate:", self._rotate)
+
+            self._rotate_method = QComboBox()
+            self._rotate_method.addItems(
+                ["AXIS_ALIGNED", "AXIS_ALIGNED_X", "AXIS_ALIGNED_Y", "CARDINAL", "ANY"]
+            )
+            self._rotate_method.setCurrentText("ANY")
+            form.addRow("rotate_method:", self._rotate_method)
+
+            self._scale = QCheckBox()
+            self._scale.setChecked(True)
+            form.addRow("scale:", self._scale)
+
+            self._merge_overlap = QCheckBox()
+            form.addRow("merge_overlap:", self._merge_overlap)
+
+            self._margin_method = QComboBox()
+            self._margin_method.addItems(["SCALED", "ADD", "FRACTION"])
+            form.addRow("margin_method:", self._margin_method)
+
+            self._margin = QDoubleSpinBox()
+            self._margin.setDecimals(5)
+            self._margin.setSingleStep(0.001)
+            self._margin.setMaximum(1.0)
+            self._margin.setValue(0.001)
+            form.addRow("margin:", self._margin)
+
+            self._pin = QCheckBox()
+            form.addRow("pin:", self._pin)
+
+            self._pin_method = QComboBox()
+            self._pin_method.addItems(["LOCKED", "IGNORED", "SCALE", "ROTATION", "ROTATION_SCALE"])
+            form.addRow("pin_method:", self._pin_method)
+
+            self._shape_method = QComboBox()
+            self._shape_method.addItems(["CONCAVE", "CONVEX", "BOUNDING_BOX"])
+            form.addRow("shape_method:", self._shape_method)
+
+            self._run_btn = QPushButton("Run")
+            self._run_btn.clicked.connect(self._on_run_clicked)
+            outer.addWidget(self._run_btn)
+
+            self._progress = QProgressBar()
+            self._progress.setRange(0, 100)
+            outer.addWidget(self._progress)
+
+            self._log_view = QPlainTextEdit()
+            self._log_view.setReadOnly(True)
+            outer.addWidget(self._log_view)
+
+        @staticmethod
+        def _wrap(layout):
+            w = QWidget()
+            w.setLayout(layout)
+            return w
+
+        def _pick_input(self):
+            path, _ = QFileDialog.getOpenFileName(
+                self, "입력 파일 선택", "", "Mesh files (*.fbx *.obj)"
+            )
+            if path:
+                self._input_edit.setText(path)
+
+        def _pick_output(self):
+            path, _ = QFileDialog.getSaveFileName(
+                self, "출력 파일 선택", "", "Mesh files (*.fbx *.obj)"
+            )
+            if path:
+                self._output_edit.setText(path)
+
+        def _collect_args(self) -> dict:
+            return {
+                "input": self._input_edit.text(),
+                "output": self._output_edit.text(),
+                "mode": "per_mesh" if self._mode_per.isChecked() else "all_together",
+                "udim_source": self._udim_source.currentText(),
+                "rotate": self._rotate.isChecked(),
+                "rotate_method": self._rotate_method.currentText(),
+                "scale": self._scale.isChecked(),
+                "merge_overlap": self._merge_overlap.isChecked(),
+                "margin_method": self._margin_method.currentText(),
+                "margin": self._margin.value(),
+                "pin": self._pin.isChecked(),
+                "pin_method": self._pin_method.currentText(),
+                "shape_method": self._shape_method.currentText(),
+            }
+
+        def _on_run_clicked(self):
+            self._log_view.clear()
+            self._progress.setValue(0)
+            self._run_btn.setEnabled(False)
+            self.run_requested.emit(self._collect_args())
+
+        def log(self, message: str) -> None:
+            self._log_view.appendPlainText(message)
+
+        def set_progress(self, fraction: float) -> None:
+            self._progress.setValue(int(fraction * 100))
+
+        def on_finished(self, success: bool, message: str) -> None:
+            self.log(("성공: " if success else "실패: ") + message)
+            self._run_btn.setEnabled(True)
+
+    _widget_class_cache = PackUVIslandsWidget
+    return _widget_class_cache
