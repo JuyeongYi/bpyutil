@@ -18,34 +18,23 @@ def _ensure_bpy():
 
 
 def _clear_scene(bpy) -> None:
-    """현재 씬에서 모든 object/orphan data를 제거.
+    """현재 씬에서 모든 object를 unlink하고 orphan data를 purge.
 
     `bpy.ops.wm.read_factory_settings`은 매번 호출 시 load_pre/load_post
     핸들러를 중복 등록해서 두 번째 호출에서 native crash를 일으킨다.
-    그래서 manual cleanup으로 대체.
+    그렇다고 `bpy.data.objects.remove(..., do_unlink=True)`를 쓰면 view layer
+    구조가 깨져서 후속 import 후 `context.view_layer.objects.active` 설정이
+    먹지 않는다. unlink-only + orphans_purge가 가장 안전.
     """
-    _log.debug("_clear_scene 시작 (objects=%d)", len(bpy.data.objects))
-    for obj in list(bpy.data.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-    for coll_name in (
-        "meshes",
-        "materials",
-        "textures",
-        "images",
-        "armatures",
-        "actions",
-        "cameras",
-        "lights",
-        "curves",
-        "lattices",
-        "node_groups",
-    ):
-        coll = getattr(bpy.data, coll_name, None)
-        if coll is None:
-            continue
-        for item in list(coll):
-            if getattr(item, "users", 1) == 0:
-                coll.remove(item)
+    scene = bpy.context.scene
+    _log.debug("_clear_scene 시작 (scene.objects=%d)", len(scene.objects))
+    for obj in list(scene.collection.objects):
+        scene.collection.objects.unlink(obj)
+    # 자식 컬렉션의 object들도 처리
+    for coll in list(scene.collection.children):
+        for obj in list(coll.objects):
+            coll.objects.unlink(obj)
+    bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=False, do_recursive=True)
     _log.debug("_clear_scene 완료")
 
 
@@ -87,10 +76,27 @@ def save_mesh_file(path: str) -> None:
 def _pack_for_objects(bpy, objects, pack_kwargs: dict) -> None:
     names = [o.name for o in objects]
     _log.info("_pack_for_objects names=%r kwargs=%r", names, pack_kwargs)
+
+    # 가져온 object가 active scene collection에 안 붙어 있으면 강제로 link.
+    scene_coll = bpy.context.scene.collection
+    for obj in objects:
+        if obj.name not in scene_coll.objects:
+            _log.debug("scene collection에 link: %s", obj.name)
+            scene_coll.objects.link(obj)
+
+    bpy.context.view_layer.update()
+
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
+    bpy.context.view_layer.update()
+    _log.debug(
+        "active=%s selected=%s",
+        getattr(bpy.context.view_layer.objects.active, "name", None),
+        [o.name for o in bpy.context.selected_objects],
+    )
+
     _log.debug("Edit Mode 진입")
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
