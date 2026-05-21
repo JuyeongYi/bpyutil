@@ -340,6 +340,7 @@ def _get_widget_class():
         QFormLayout,
         QHBoxLayout,
         QLabel,
+        QPushButton,
         QRadioButton,
         QVBoxLayout,
         QWidget,
@@ -419,11 +420,24 @@ def _get_widget_class():
             )
 
             self._margin = QDoubleSpinBox()
-            self._margin.setDecimals(5)
+            self._margin.setDecimals(6)
             self._margin.setSingleStep(0.001)
             self._margin.setMaximum(1.0)
             self._margin.setValue(0.001)
-            form.addRow("margin:", _row_with_desc(self._margin, _ARG_HELP["margin"]))
+
+            # 텍스쳐 해상도 프리셋 — 2픽셀 간격 = margin 2/resolution
+            margin_row = QHBoxLayout()
+            margin_row.setContentsMargins(0, 0, 0, 0)
+            margin_row.addWidget(self._margin)
+            for res in (512, 1024, 2048, 4096, 8192):
+                btn = QPushButton(f"{res}")
+                btn.setToolTip(f"{res}px 텍스쳐 기준 2픽셀 간격 (margin = 2/{res})")
+                btn.setFixedWidth(56)
+                btn.clicked.connect(lambda _=False, r=res: self._margin.setValue(2.0 / r))
+                margin_row.addWidget(btn)
+            margin_wrap = QWidget()
+            margin_wrap.setLayout(margin_row)
+            form.addRow("margin:", _row_with_desc(margin_wrap, _ARG_HELP["margin"]))
 
             self._pin = QCheckBox()
             form.addRow("pin:", _row_with_desc(self._pin, _ARG_HELP["pin"]))
