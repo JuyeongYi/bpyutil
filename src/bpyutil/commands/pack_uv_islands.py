@@ -67,7 +67,12 @@ def save_mesh_file(path: str) -> None:
     bpy = _ensure_bpy()
     if ext == ".fbx":
         _log.debug("bpy.ops.export_scene.fbx(%r)", path)
-        bpy.ops.export_scene.fbx(filepath=path)
+        bpy.ops.export_scene.fbx(
+            filepath=path,
+            mesh_smooth_type="FACE",  # smoothing/split normal 보존
+            use_tspace=True,  # tangent space 보존 (normal map)
+            use_custom_props=True,  # 커스텀 속성 보존
+        )
     elif ext == ".obj":
         _log.debug("bpy.ops.wm.obj_export(%r)", path)
         bpy.ops.wm.obj_export(filepath=path)
