@@ -175,7 +175,7 @@ class MainWindow(QMainWindow):
         # bpyutil CLI를 subprocess로 실행. uv tool install로 PATH에 등록된 bpyutil 사용.
         bpyutil_argv = cls.args_to_argv(args)
         full_argv = ["bpyutil", *bpyutil_argv]
-        _log.info("실행: bpyutil %s", " ".join(bpyutil_argv))
+        _log.info('실행: bpyutil %s', ' '.join(bpyutil_argv))
 
         self._thread = QThread()
         self._worker = _Worker(full_argv, label=cls.name)
