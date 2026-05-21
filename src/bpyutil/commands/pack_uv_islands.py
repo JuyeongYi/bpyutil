@@ -362,14 +362,15 @@ def _get_widget_class():
             _log.info("emit run_requested args=%r", args)
             self.run_requested.emit(args)
 
-        def log(self, message: str) -> None:
+        # 메인 스레드 슬롯 (베이스 시그널이 QueuedConnection으로 디스패치)
+        def _handle_log(self, message: str) -> None:
             self._log_view.appendPlainText(message)
 
-        def set_progress(self, fraction: float) -> None:
+        def _handle_progress(self, fraction: float) -> None:
             self._progress.setValue(int(fraction * 100))
 
-        def on_finished(self, success: bool, message: str) -> None:
-            self.log(("성공: " if success else "실패: ") + message)
+        def _handle_finished(self, success: bool, message: str) -> None:
+            self._log_view.appendPlainText(("성공: " if success else "실패: ") + message)
             self._run_btn.setEnabled(True)
 
     _widget_class_cache = PackUVIslandsWidget
