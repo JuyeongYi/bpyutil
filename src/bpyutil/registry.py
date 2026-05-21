@@ -11,6 +11,7 @@ def discover() -> dict[str, type[Subcommand]]:
 
     같은 `name`을 가진 두 서브커맨드가 있으면 ValueError를 발생시킨다.
     """
+    importlib.import_module(_commands_pkg.__name__)
     for _finder, mod_name, _ispkg in pkgutil.iter_modules(_commands_pkg.__path__):
         importlib.import_module(f"{_commands_pkg.__name__}.{mod_name}")
 
